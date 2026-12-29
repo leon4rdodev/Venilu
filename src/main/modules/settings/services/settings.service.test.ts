@@ -86,6 +86,20 @@ describe('SettingsService', () => {
     await expect(service.update({ quick_sale_payment_method: 'crypto' } as never)).rejects.toThrow();
   });
 
+  it('persists auto sale settings', async () => {
+    await service.update({ auto_sale_enabled: true, auto_sale_payment_method: 'card' });
+    const settings = await service.get();
+    expect(settings.auto_sale_enabled).toBe(true);
+    expect(settings.auto_sale_payment_method).toBe('card');
+
+    await service.update({ auto_sale_enabled: false });
+    expect((await service.get()).auto_sale_enabled).toBe(false);
+  });
+
+  it('rejects invalid auto_sale_payment_method', async () => {
+    await expect(service.update({ auto_sale_payment_method: 'crypto' } as never)).rejects.toThrow();
+  });
+
   it('persists POS sound settings and clamps volume', async () => {
     await service.update({
       sound_enabled: true,

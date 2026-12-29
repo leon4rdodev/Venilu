@@ -259,6 +259,12 @@ export interface Setting {
   /** Método de pago por defecto para la venta rápida. */
   quick_sale_payment_method?: 'cash' | 'card' | 'transfer';
 
+  /** Habilita el modo de "Venta automática" en el POS: vende directamente cada producto escaneado. */
+  auto_sale_enabled?: boolean;
+
+  /** Método de pago por defecto para la venta automática. */
+  auto_sale_payment_method?: 'cash' | 'card' | 'transfer';
+
   /** Sonidos en el POS */
   sound_enabled?: boolean;
 

@@ -398,3 +398,57 @@ describe("useCart · parked sales", () => {
     expect(JSON.parse(window.localStorage.getItem(PARKED_KEY)!)).toEqual([]);
   });
 });
+
+// ─── processDirectSale (venta automática) ────────────────────────────────────
+
+describe("useCart · processDirectSale", () => {
+  it("processes a direct sale for the scanned product without touching the cart", async () => {
+    (window as any).ipcRenderer.invoke = vi.fn(async () => ({ success: true, saleId: "sale-99" }));
+    const onSuccess = vi.fn();
+    const { result } = renderHook(() => useCart());
+
+    // Add an unrelated item to the cart to verify it is not cleared
+    act(() => result.current.addToCart(product({ id: "p-cart", name: "Agua" })));
+
+    let res: { success: boolean; saleId?: string } = { success: false };
+    await act(async () => {
+      res = await result.current.processDirectSale(product({ id: "p-scan", sale_price: 25, stock: 3 }), "cash", onSuccess);
+    });
+
+    expect(res).toMatchObject({ success: true, saleId: "sale-99" });
+    expect((window as any).ipcRenderer.invoke).toHaveBeenCalledWith("process-sale", {
+      saleData: {
+        shift_id: "shift-1",
+        discount_amount: 0,
+        payment_method: "cash",
+        amount_paid: 25,
+        change_given: 0,
+      },
+      saleItems: [{ product_id: "p-scan", quantity: 1 }],
+    });
+    expect(h.addSaleToShift).toHaveBeenCalledWith({
+      total_amount: 25,
+      payment_method: "cash",
+      status: "paid",
+    });
+    expect(onSuccess).toHaveBeenCalledOnce();
+    expect(result.current.cart.map((i) => i.id)).toEqual(["p-cart"]);
+  });
+
+  it("refuses direct sale when stock is insufficient", async () => {
+    const invokeSpy = vi.fn();
+    (window as any).ipcRenderer.invoke = invokeSpy;
+    const onSuccess = vi.fn();
+    const { result } = renderHook(() => useCart());
+
+    let res: { success: boolean } = { success: true };
+    await act(async () => {
+      res = await result.current.processDirectSale(product({ stock: 0 }), "transfer", onSuccess);
+    });
+
+    expect(res.success).toBe(false);
+    expect(invokeSpy).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(h.toastError).toHaveBeenCalledWith("Sin stock suficiente", expect.anything());
+  });
+});

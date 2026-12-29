@@ -3,7 +3,7 @@ import { Label } from "@components/ui/label";
 import { Button } from "@components/ui/button";
 import { Switch } from "@components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@components/ui/select";
-import { CreditCard, Banknote, ArrowRightLeft, Zap, Shield, Volume2, Music, Speaker } from "lucide-react";
+import { CreditCard, Banknote, ArrowRightLeft, Zap, Shield, Volume2, Music, Speaker, ScanBarcode, ShoppingCart } from "lucide-react";
 import { toast } from "sonner";
 import { useSettings } from "../hooks/use-settings";
 import { useDebouncedCallback } from "../hooks/use-debounced-callback";
@@ -18,8 +18,18 @@ export function POSSettings() {
   // aplica el cambio optimista al instante, así que no hace falta
   // estado local ni sincronizarlo desde un effect.
   const quickSaleEnabled = Boolean(settings?.quick_sale_enabled);
-  const quickSalePaymentMethod =
-    (settings?.quick_sale_payment_method as 'cash' | 'card' | 'transfer') || 'transfer';
+  const autoSaleEnabled = Boolean(settings?.auto_sale_enabled);
+  const saleMode: 'normal' | 'quick' | 'auto' = autoSaleEnabled
+    ? 'auto'
+    : quickSaleEnabled
+      ? 'quick'
+      : 'normal';
+  const defaultPaymentMethod = (
+    saleMode === 'auto'
+      ? settings?.auto_sale_payment_method
+      : settings?.quick_sale_payment_method
+  ) as 'cash' | 'card' | 'transfer' | undefined;
+  const activePaymentMethod = defaultPaymentMethod || 'transfer';
   const soundEnabled = Boolean(settings?.sound_enabled ?? true);
   const soundAddProduct = Boolean(settings?.sound_add_product ?? true);
   const soundSaleComplete = Boolean(settings?.sound_sale_complete ?? true);
@@ -52,6 +62,33 @@ export function POSSettings() {
     persist({ sound_volume: volume });
   }, 400);
 
+  const saleModes = [
+    {
+      id: 'normal' as const,
+      label: 'Venta Normal',
+      icon: ShoppingCart,
+      desc: 'Agrega productos al carrito y abre el diálogo de pago al cobrar.',
+    },
+    {
+      id: 'quick' as const,
+      label: 'Venta Rápida',
+      icon: Zap,
+      desc: 'El botón del carrito pasa a "Completar Venta" y cobra directo sin abrir el diálogo (F2 para abrirlo).',
+    },
+    {
+      id: 'auto' as const,
+      label: 'Venta Automática al Escanear',
+      icon: ScanBarcode,
+      desc: 'Cada producto escaneado se vende automáticamente al instante sin pasar por el carrito.',
+    },
+  ];
+
+  const handleSaleModeChange = (mode: 'normal' | 'quick' | 'auto') => {
+    persist({
+      quick_sale_enabled: mode === 'quick',
+      auto_sale_enabled: mode === 'auto',
+    });
+  };
   const paymentMethods = [
     { id: 'transfer' as const, label: 'Transferencia', icon: ArrowRightLeft, desc: 'Procesa como pago por transferencia (recomendado para velocidad)' },
     { id: 'cash' as const, label: 'Efectivo (monto exacto)', icon: Banknote, desc: 'Asume que el cliente paga el monto exacto sin vuelto' },
@@ -91,46 +128,65 @@ export function POSSettings() {
         />
       </div>
       <div className="p-6 space-y-6">
-        {/* Venta Rápida */}
-        <div className="space-y-4 rounded-lg border border-border p-4 bg-muted/30">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <Zap className="h-4 w-4 text-primary" strokeWidth={1.75} aria-hidden="true" />
-                Venta Rápida
-              </div>
-              <p className="text-sm text-muted-foreground mt-1">
-                Al activarse, el botón "Proceder al Pago" cambia a "Completar Venta" y procesa la venta
-                directamente sin abrir el diálogo de pago, usando el método de pago seleccionado abajo.
-              </p>
-            </div>
-            <Switch
-              id="quick-sale-enabled"
-              checked={quickSaleEnabled}
-              onCheckedChange={(checked) => persist({ quick_sale_enabled: checked })}
-              aria-describedby="quick-sale-hint"
-            />
+        {/* Forma de vender */}
+        <div className="space-y-3 rounded-lg border border-border p-4 bg-muted/30">
+          <div>
+            <Label className="text-sm font-medium text-foreground">Forma de vender</Label>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Elige cómo se comportan el carrito y el escáner de códigos de barras al registrar ventas.
+            </p>
           </div>
-          <p id="quick-sale-hint" className="text-xs text-muted-foreground">
-            Atajo: F2 abre el modal de pago con más detalles por si quieres cambiar algo de esta venta (cliente, comprobante fiscal, método de pago, monto recibido, etc.) en vez de completarla directamente.
-          </p>
+          <div role="radiogroup" aria-label="Forma de vender" className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {saleModes.map((mode) => {
+              const selected = saleMode === mode.id;
+              const Icon = mode.icon;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => handleSaleModeChange(mode.id)}
+                  className={`text-left rounded-lg border p-3.5 transition-colors cursor-pointer ${
+                    selected
+                      ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                      : 'border-border bg-card hover:bg-muted/50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <Icon className={`h-4 w-4 shrink-0 ${selected ? 'text-primary' : 'text-muted-foreground'}`} strokeWidth={1.75} aria-hidden="true" />
+                    <span>{mode.label}</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed">
+                    {mode.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Método de pago por defecto para venta rápida */}
-        <div className="space-y-4 rounded-lg border border-border p-4" style={{ opacity: quickSaleEnabled ? 1 : 0.5 }}>
-          <Label htmlFor="quick-sale-payment-method" className="text-sm gap-1.5">
+        {/* Método de pago por defecto (para Venta Rápida o Venta Automática) */}
+        <div className="space-y-3 rounded-lg border border-border p-4" style={{ opacity: saleMode === 'normal' ? 0.5 : 1 }}>
+          <Label htmlFor="direct-sale-payment-method" className="text-sm gap-1.5">
             <Shield className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-            Método de pago por defecto para Venta Rápida
-            {!quickSaleEnabled && <span className="text-xs text-muted-foreground">(requiere Venta Rápida activa)</span>}
+            Método de pago por defecto
+            {saleMode === 'normal' && (
+              <span className="text-xs text-muted-foreground">(aplica en Venta Rápida o Automática)</span>
+            )}
           </Label>
           <Select
-            value={quickSalePaymentMethod}
-            onValueChange={(value) =>
-              persist({ quick_sale_payment_method: value as 'cash' | 'card' | 'transfer' })
-            }
-            disabled={!quickSaleEnabled}
+            value={activePaymentMethod}
+            onValueChange={(value) => {
+              const method = value as 'cash' | 'card' | 'transfer';
+              persist({
+                quick_sale_payment_method: method,
+                auto_sale_payment_method: method,
+              });
+            }}
+            disabled={saleMode === 'normal'}
           >
-            <SelectTrigger id="quick-sale-payment-method" className="h-9 w-full max-w-xs" aria-describedby="quick-sale-method-hint">
+            <SelectTrigger id="direct-sale-payment-method" className="h-9 w-full max-w-xs" aria-describedby="direct-sale-method-hint">
               <SelectValue placeholder="Selecciona un método" />
             </SelectTrigger>
             <SelectContent>
@@ -142,31 +198,9 @@ export function POSSettings() {
               ))}
             </SelectContent>
           </Select>
-          <p id="quick-sale-method-hint" className="text-xs text-muted-foreground">
-            {paymentMethods.find((m) => m.id === quickSalePaymentMethod)?.desc}. Este método se usará
-            automáticamente al completar una venta rápida. Para "Efectivo (monto exacto)" se asume que el
-            cliente paga el total exacto sin vuelto.
+          <p id="direct-sale-method-hint" className="text-xs text-muted-foreground">
+            {paymentMethods.find((m) => m.id === activePaymentMethod)?.desc}. El recibo se imprime automáticamente si está habilitado en Impresora.
           </p>
-        </div>
-
-        {/* Información adicional */}
-        <div className="rounded-lg border border-border p-4 bg-muted/30">
-          <div className="flex items-start gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
-              <Shield className="h-4 w-4 text-primary" strokeWidth={1.75} aria-hidden="true" />
-            </div>
-            <div className="text-sm text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground">Cómo funciona la Venta Rápida:</p>
-              <ul className="list-disc list-inside space-y-1">
-                <li>El botón del carrito cambia de "Proceder al Pago" a "Completar Venta"</li>
-                <li>Al pulsar, la venta se procesa inmediatamente con el método configurado</li>
-                <li>No se abre el diálogo de pago ni se solicita monto recibido</li>
-                <li>Para efectivo: se registra como monto exacto (sin cambio)</li>
-                <li>Para transferencia/tarjeta: se marca como pagado directamente</li>
-                <li>El recibo se imprime automáticamente si está habilitado en Impresora</li>
-              </ul>
-            </div>
-          </div>
         </div>
 
         {/* Sonidos */}

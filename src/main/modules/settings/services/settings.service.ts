@@ -110,6 +110,19 @@ export class SettingsService {
             clean.quick_sale_payment_method = quickSaleMethod;
         }
 
+        const autoSaleEnabled = settingsData.auto_sale_enabled;
+        if (autoSaleEnabled !== undefined) {
+            clean.auto_sale_enabled = Boolean(autoSaleEnabled);
+        }
+
+        const autoSaleMethod = settingsData.auto_sale_payment_method;
+        if (autoSaleMethod !== undefined) {
+            if (!['cash', 'card', 'transfer'].includes(autoSaleMethod)) {
+                throw new Error("Método de pago para Venta Automática inválido");
+            }
+            clean.auto_sale_payment_method = autoSaleMethod;
+        }
+
         const soundEnabled = settingsData.sound_enabled;
         if (soundEnabled !== undefined) {
             clean.sound_enabled = Boolean(soundEnabled);

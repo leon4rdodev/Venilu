@@ -16,6 +16,10 @@ import { useCategories } from "@renderer/features/settings";
 import { PaymentMethod, Product } from "@shared/types/models";
 import { useSettings } from "@renderer/features/settings";
 import { initAudioContext, POSSounds, playSound } from "../utils/sounds";
+import { notifyQuickSaleSuccess } from "../utils/sale-notifications";
+import { printTicket } from "../utils/print-ticket";
+
+const AUTO_SALE_PRINT_DELAY_MS = 3000;
 
 export function POSInterface() {
   const [showSalesHistory, setShowSalesHistory] = useState(false);
@@ -39,7 +43,7 @@ export function POSInterface() {
   const { settings } = useSettings();
   const {
     cart, addToCart, updateQuantity, setQuantity, removeFromCart, clearCart,
-    handleProcessSale, discountAmount, setDiscountAmount,
+    handleProcessSale, processDirectSale, discountAmount, setDiscountAmount,
     selectedCustomer, setSelectedCustomer,
     parkedSales, parkSale, resumeParkedSale, removeParkedSale,
   } = useCart();
@@ -87,21 +91,41 @@ export function POSInterface() {
       };
 
       if (result.success && result.data) {
-        const added = addToCartWithSound(result.data);
-        if (added) {
-          toast.success("Producto escaneado", { description: `${result.data.name} agregado al carrito.` });
+        if (settings?.auto_sale_enabled) {
+          const autoMethod = (settings.auto_sale_payment_method as PaymentMethod) || 'transfer';
+          const saleResult = await processDirectSale(result.data, autoMethod, refresh);
+          if (saleResult.success) {
+            initAudioContext();
+            playSound(POSSounds.saleComplete, settings, 'saleComplete');
+            if (autoMethod === 'cash') {
+              playSound(POSSounds.cashRegister, settings, 'saleComplete');
+            }
+            notifyQuickSaleSuccess(saleResult, autoMethod);
+            if (settings.auto_print_receipt && saleResult.saleId) {
+              const saleId = saleResult.saleId;
+              setTimeout(() => {
+                void printTicket(saleId);
+              }, AUTO_SALE_PRINT_DELAY_MS);
+            }
+          }
+          setSearch(trimmed);
+        } else {
+          const added = addToCartWithSound(result.data);
+          if (added) {
+            toast.success("Producto escaneado", { description: `${result.data.name} agregado al carrito.` });
+          }
+          // Igual que en Inventario: el código escaneado queda en el buscador y
+          // la grilla muestra el producto. Si ya no había más stock, addToCart ya
+          // notificó el error — aquí no se duplica el éxito.
+          setSearch(trimmed);
         }
-        // Igual que en Inventario: el código escaneado queda en el buscador y
-        // la grilla muestra el producto. Si ya no había más stock, addToCart ya
-        // notificó el error — aquí no se duplica el éxito.
-        setSearch(trimmed);
       } else {
         toast.error("Producto no encontrado", { description: `Ningún producto con el código ${trimmed}.` });
       }
     } catch {
       toast.error("Error al buscar el producto");
     }
-  }, [activeShift, addToCart]);
+  }, [activeShift, addToCartWithSound, processDirectSale, refresh, settings]);
 
   useBarcodeScanner({ onScan: handleCodeLookup });
 

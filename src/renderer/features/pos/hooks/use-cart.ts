@@ -199,6 +199,57 @@ export function useCart() {
     persistParked(parkedSales.filter((p) => p.id !== id));
   }, [parkedSales, persistParked]);
 
+  const invokeProcessSale = useCallback(
+    async (
+      saleData: Record<string, any>,
+      saleItems: Array<{ product_id: string; quantity: number }>,
+      paymentMethod: PaymentMethod,
+      totalAmount: number,
+      onSuccess: () => void,
+      shouldClearCart: boolean
+    ): Promise<{ success: boolean; saleId?: string; ncf?: string; message?: string }> => {
+      try {
+        const result = (await window.ipcRenderer.invoke("process-sale", { saleData, saleItems })) as {
+          success: boolean;
+          saleId?: string;
+          ncf?: string;
+          message?: string;
+        };
+
+        if (result.success) {
+          const isCredit = paymentMethod === 'credit';
+          addSaleToShift({
+            total_amount: totalAmount,
+            payment_method: paymentMethod,
+            status: isCredit ? 'credit' : 'paid',
+          });
+          if (shouldClearCart) clearCart();
+          onSuccess();
+          return { success: true, saleId: result.saleId, ncf: result.ncf };
+        }
+
+        // Stale shift (e.g. after a backup restore replaced the DB): re-sync
+        // so the POS shows the real state instead of a ghost open shift.
+        if (result.message?.includes("Shift is not open") || result.message?.includes("turno no pertenece")) {
+          toast.error("El turno ya no es válido", {
+            description: "Se actualizó el estado de la caja. Abre un turno para continuar.",
+          });
+          void fetchActiveShift();
+          return { success: false, message: result.message };
+        }
+        toast.error("Error al procesar venta", { description: result.message });
+        return { success: false, message: result.message };
+      } catch (error: any) {
+        console.error("Error processing sale:", error);
+        toast.error("Error inesperado", {
+          description: "Ocurrió un error al intentar procesar la venta.",
+        });
+        return { success: false, message: error.message || "Ocurrió un error inesperado." };
+      }
+    },
+    [addSaleToShift, clearCart, fetchActiveShift]
+  );
+
   const handleProcessSale = useCallback(
     async (
       paymentMethod: PaymentMethod,
@@ -247,46 +298,46 @@ export function useCart() {
         saleData.fiscal = fiscal;
       }
 
-      try {
-        const result = (await window.ipcRenderer.invoke("process-sale", { saleData, saleItems })) as {
-          success: boolean;
-          saleId?: string;
-          ncf?: string;
-          message?: string;
-        };
-
-        if (result.success) {
-          const isCredit = paymentMethod === 'credit';
-          addSaleToShift({
-            total_amount: totalAmount,
-            payment_method: paymentMethod,
-            status: isCredit ? 'credit' : 'paid',
-          });
-          clearCart();
-          onSuccess();
-          return { success: true, saleId: result.saleId, ncf: result.ncf };
-        } else {
-          // Stale shift (e.g. after a backup restore replaced the DB): re-sync
-          // so the POS shows the real state instead of a ghost open shift.
-          if (result.message?.includes("Shift is not open") || result.message?.includes("turno no pertenece")) {
-            toast.error("El turno ya no es válido", {
-              description: "Se actualizó el estado de la caja. Abre un turno para continuar.",
-            });
-            void fetchActiveShift();
-            return { success: false, message: result.message };
-          }
-          toast.error("Error al procesar venta", { description: result.message });
-          return { success: false, message: result.message };
-        }
-      } catch (error: any) {
-        console.error("Error processing sale:", error);
-        toast.error("Error inesperado", {
-          description: "Ocurrió un error al intentar procesar la venta.",
-        });
-        return { success: false, message: error.message || "Ocurrió un error inesperado." };
-      }
+      return invokeProcessSale(saleData, saleItems, paymentMethod, totalAmount, onSuccess, true);
     },
-    [activeShift, cart, discountAmount, selectedCustomer, addSaleToShift, clearCart, fetchActiveShift]
+    [activeShift, cart, discountAmount, selectedCustomer, invokeProcessSale]
+  );
+
+  /** Venta automática directa de un producto escaneado sin pasar por el carrito. */
+  const processDirectSale = useCallback(
+    async (
+      product: Product,
+      paymentMethod: PaymentMethod,
+      onSuccess: () => void
+    ): Promise<{ success: boolean; saleId?: string; ncf?: string; message?: string }> => {
+      if (!activeShift) {
+        toast.error("No hay turno activo", {
+          description: "No se puede procesar la venta porque no hay un turno abierto.",
+        });
+        return { success: false, message: "No active shift." };
+      }
+
+      const step = unitDef(product.unit).step;
+      if (!qtyLte(step, product.stock)) {
+        toast.error("Sin stock suficiente", {
+          description: `Solo quedan ${formatQtyWithUnit(product.stock, product.unit)} de ${product.name}.`,
+        });
+        return { success: false, message: "Sin stock suficiente." };
+      }
+
+      const totalAmount = round2(product.sale_price * step);
+      const saleData = {
+        shift_id: activeShift.id,
+        discount_amount: 0,
+        payment_method: paymentMethod,
+        amount_paid: totalAmount,
+        change_given: 0,
+      };
+      const saleItems = [{ product_id: product.id, quantity: step }];
+
+      return invokeProcessSale(saleData, saleItems, paymentMethod, totalAmount, onSuccess, false);
+    },
+    [activeShift, invokeProcessSale]
   );
 
   return {
@@ -297,6 +348,7 @@ export function useCart() {
     removeFromCart,
     clearCart,
     handleProcessSale,
+    processDirectSale,
     discountAmount,
     setDiscountAmount,
     selectedCustomer,

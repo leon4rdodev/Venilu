@@ -114,6 +114,14 @@ export class Setting {
     @Column({ default: 'transfer' })
     quick_sale_payment_method!: 'cash' | 'card' | 'transfer';
 
+    /** Habilita el modo de "Venta automática" en el POS: vende directamente cada producto escaneado. */
+    @Column({ default: false })
+    auto_sale_enabled!: boolean;
+
+    /** Método de pago por defecto para la venta automática. */
+    @Column({ default: 'transfer' })
+    auto_sale_payment_method!: 'cash' | 'card' | 'transfer';
+
     /** Sonidos en el POS */
     @Column({ default: true })
     sound_enabled!: boolean;
